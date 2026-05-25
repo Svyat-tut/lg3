@@ -1,0 +1,431 @@
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+from letter_generator import LetterGenerator, Attachment
+from validators import LetterValidator
+from docx import Document
+import os
+
+
+class AttachmentDialog:
+    """Диалог для добавления приложения"""
+    def __init__(self, parent, attachment_num=1):
+        self.result = None
+        self.dialog = tk.Toplevel(parent)
+        self.dialog.title(f"Приложение {attachment_num}")
+        self.dialog.geometry("650x550")
+        self.dialog.resizable(False, False)
+        self.dialog.grab_set()
+        
+        # Заголовок диалога
+        header = ttk.Label(self.dialog, text=f"Добавление приложения {attachment_num}", 
+                          font=("Arial", 12, "bold"))
+        header.pack(pady=10, padx=10)
+        
+        # Основной фрейм
+        main_frame = ttk.Frame(self.dialog, padding="10")
+        main_frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Заголовок приложения
+        ttk.Label(main_frame, text="Заголовок приложения:", font=("Arial", 10, "bold")).pack(pady=5, anchor=tk.W)
+        self.title_entry = ttk.Entry(main_frame, width=70)
+        self.title_entry.pack(padx=5, pady=5)
+        self.title_entry.insert(0, f"Содержание приложения {attachment_num}")
+        
+        self.title_error = ttk.Label(main_frame, text="", foreground="red", font=("Arial", 8))
+        self.title_error.pack(anchor=tk.W, padx=5)
+        
+        # Текст приложения
+        ttk.Label(main_frame, text="Текст приложения:", font=("Arial", 10, "bold")).pack(pady=5, anchor=tk.W)
+        self.content_text = tk.Text(main_frame, width=70, height=12, wrap=tk.WORD)
+        self.content_text.pack(padx=5, pady=5)
+        self.content_text.insert("1.0", "Введите текст приложения...\n\nМожно использовать несколько строк.")
+        
+        self.content_error = ttk.Label(main_frame, text="", foreground="red", font=("Arial", 8))
+        self.content_error.pack(anchor=tk.W, padx=5)
+        
+        # Количество листов
+        page_frame = ttk.Frame(main_frame)
+        page_frame.pack(padx=5, pady=10, anchor=tk.W)
+        
+        ttk.Label(page_frame, text="Количество листов:", font=("Arial", 10, "bold")).pack(side=tk.LEFT, padx=5)
+        self.page_count = ttk.Spinbox(page_frame, from_=1, to=100, width=10)
+        self.page_count.set(1)
+        self.page_count.pack(side=tk.LEFT, padx=5)
+        
+        # Кнопки
+        button_frame = ttk.Frame(main_frame)
+        button_frame.pack(pady=15)
+        
+        ok_btn = ttk.Button(button_frame, text="✓ ОК", command=self.ok_clicked)
+        ok_btn.pack(side=tk.LEFT, padx=5)
+        
+        cancel_btn = ttk.Button(button_frame, text="✕ Отмена", command=self.dialog.destroy)
+        cancel_btn.pack(side=tk.LEFT, padx=5)
+    
+    def ok_clicked(self):
+        title = self.title_entry.get()
+        content = self.content_text.get("1.0", tk.END)
+        
+        # Валидация
+        title_valid, title_error = LetterValidator.validate_attachment_title(title)
+        content_valid, content_error = LetterValidator.validate_attachment_content(content)
+        
+        self.title_error.config(text=title_error if not title_valid else "")
+        self.content_error.config(text=content_error if not content_valid else "")
+        
+        if title_valid and content_valid:
+            page_count = int(self.page_count.get())
+            self.result = Attachment(title, content, page_count)
+            self.dialog.destroy()
+
+
+class PreviewFrame(ttk.Frame):
+    """Фрейм с предпросмотром письма"""
+    def __init__(self, parent, **kwargs):
+        super().__init__(parent, **kwargs)
+        
+        # Заголовок
+        header = ttk.Label(self, text="📄 Предпросмотр письма", font=("Arial", 11, "bold"))
+        header.pack(pady=5)
+        
+        # Область для текста с прокруткой
+        text_frame = ttk.Frame(self)
+        text_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        
+        scrollbar = ttk.Scrollbar(text_frame)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        self.preview_text = tk.Text(text_frame, wrap=tk.WORD, state=tk.DISABLED,
+                                    yscrollcommand=scrollbar.set, height=20, width=50)
+        self.preview_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.config(command=self.preview_text.yview)
+        
+        # Настройка тегов для форматирования
+        self.preview_text.tag_config("header", font=("Arial", 12, "bold"), justify=tk.CENTER)
+        self.preview_text.tag_config("section", font=("Arial", 10, "bold"), foreground="#003366")
+        self.preview_text.tag_config("content", font=("Arial", 9))
+        self.preview_text.tag_config("indent", lmargin2=20)
+    
+    def update_preview(self, recipient_name, recipient_post, recipient_org, 
+                      subject, body, attachments):
+        """Обновляет предпросмотр письма"""
+        self.preview_text.config(state=tk.NORMAL)
+        self.preview_text.delete(1.0, tk.END)
+        
+        # Заголовок
+        self.preview_text.insert(tk.END, "ПИСЬМО\n", "header")
+        self.preview_text.insert(tk.END, "\n")
+        
+        # Информация о получателе
+        self.preview_text.insert(tk.END, "Кому:\n", "section")
+        if recipient_post:
+            self.preview_text.insert(tk.END, f"  {recipient_post}\n", "indent")
+        if recipient_name:
+            self.preview_text.insert(tk.END, f"  {recipient_name}\n", "indent")
+        if recipient_org:
+            self.preview_text.insert(tk.END, f"  {recipient_org}\n", "indent")
+        
+        self.preview_text.insert(tk.END, "\n")
+        
+        # Тема
+        if subject:
+            self.preview_text.insert(tk.END, "Тема: ", "section")
+            self.preview_text.insert(tk.END, f"{subject}\n", "content")
+            self.preview_text.insert(tk.END, "\n")
+        
+        # Текст письма
+        if body:
+            self.preview_text.insert(tk.END, body + "\n", "content")
+        
+        # Приложения
+        if attachments:
+            self.preview_text.insert(tk.END, "\nПриложение:\n", "section")
+            for i, att in enumerate(attachments, 1):
+                self.preview_text.insert(tk.END, f"{i}. {att.title} на {att.page_count} л.\n", "content")
+        
+        self.preview_text.config(state=tk.DISABLED)
+
+
+class LetterGeneratorApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Генератор писем в DOCX v3")
+        self.root.geometry("1400x900")
+        self.root.resizable(True, True)
+        
+        self.letter_generator = LetterGenerator()
+        self.attachments = []
+        
+        # Стиль
+        style = ttk.Style()
+        style.theme_use('clam')
+        
+        # Главный фрейм
+        main_frame = ttk.Frame(root)
+        main_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        
+        # Заголовок приложения
+        title_label = ttk.Label(main_frame, text="Генератор писем в формате DOCX с приложениями", 
+                               font=("Arial", 14, "bold"))
+        title_label.grid(row=0, column=0, columnspan=2, pady=10)
+        
+        # Левая колонка (форма)
+        left_frame = ttk.Frame(main_frame)
+        left_frame.grid(row=1, column=0, sticky="nsew", padx=5, pady=5)
+        main_frame.columnconfigure(0, weight=1)
+        main_frame.columnconfigure(1, weight=1)
+        main_frame.rowconfigure(1, weight=1)
+        
+        self._create_form(left_frame)
+        
+        # Правая колонка (предпросмотр)
+        right_frame = ttk.Frame(main_frame)
+        right_frame.grid(row=1, column=1, sticky="nsew", padx=5, pady=5)
+        
+        self.preview_frame = PreviewFrame(right_frame)
+        self.preview_frame.pack(fill=tk.BOTH, expand=True)
+    
+    def _create_form(self, parent):
+        """Создаёт форму ввода данных"""
+        # Главный фрейм для прокрутки
+        canvas_frame = ttk.Frame(parent)
+        canvas_frame.pack(fill=tk.BOTH, expand=True)
+        
+        canvas = tk.Canvas(canvas_frame, bg="white")
+        scrollbar = ttk.Scrollbar(canvas_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = ttk.Frame(canvas)
+        
+        scrollable_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+        
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        form_frame = scrollable_frame
+        
+        # ===== СЕКЦИЯ: ИНФОРМАЦИЯ О ПОЛУЧАТЕЛЕ =====
+        recipient_frame = self._create_section(form_frame, "👤 Информация о получателе")
+        
+        ttk.Label(recipient_frame, text="ФИО адресата:").grid(row=0, column=0, sticky=tk.W, pady=5)
+        self.recipient_name = ttk.Entry(recipient_frame, width=40)
+        self.recipient_name.grid(row=0, column=1, pady=5, padx=10)
+        self.recipient_name.insert(0, "Иван Иванович Иванов")
+        self.recipient_name.bind("<KeyRelease>", self._on_input_change)
+        self.recipient_name_error = ttk.Label(recipient_frame, text="", foreground="red", font=("Arial", 8))
+        self.recipient_name_error.grid(row=1, column=1, sticky=tk.W, padx=10)
+        
+        ttk.Label(recipient_frame, text="Должность:").grid(row=2, column=0, sticky=tk.W, pady=5)
+        self.recipient_post = ttk.Entry(recipient_frame, width=40)
+        self.recipient_post.grid(row=2, column=1, pady=5, padx=10)
+        self.recipient_post.insert(0, "Директор компании")
+        self.recipient_post.bind("<KeyRelease>", self._on_input_change)
+        self.recipient_post_error = ttk.Label(recipient_frame, text="", foreground="red", font=("Arial", 8))
+        self.recipient_post_error.grid(row=3, column=1, sticky=tk.W, padx=10)
+        
+        ttk.Label(recipient_frame, text="Организация:").grid(row=4, column=0, sticky=tk.W, pady=5)
+        self.recipient_org = ttk.Entry(recipient_frame, width=40)
+        self.recipient_org.grid(row=4, column=1, pady=5, padx=10)
+        self.recipient_org.insert(0, "ООО Примерная организация")
+        self.recipient_org.bind("<KeyRelease>", self._on_input_change)
+        self.recipient_org_error = ttk.Label(recipient_frame, text="", foreground="red", font=("Arial", 8))
+        self.recipient_org_error.grid(row=5, column=1, sticky=tk.W, padx=10)
+        
+        # ===== СЕКЦИЯ: ОСНОВНОЙ ТЕКСТ ПИСЬМА =====
+        letter_frame = self._create_section(form_frame, "📝 Основной текст письма")
+        
+        ttk.Label(letter_frame, text="Тема письма:").grid(row=0, column=0, sticky=tk.W, pady=5)
+        self.letter_subject = ttk.Entry(letter_frame, width=40)
+        self.letter_subject.grid(row=0, column=1, pady=5, padx=10)
+        self.letter_subject.insert(0, "Предложение о сотрудничестве")
+        self.letter_subject.bind("<KeyRelease>", self._on_input_change)
+        self.letter_subject_error = ttk.Label(letter_frame, text="", foreground="red", font=("Arial", 8))
+        self.letter_subject_error.grid(row=1, column=1, sticky=tk.W, padx=10)
+        
+        ttk.Label(letter_frame, text="Текст письма:").grid(row=2, column=0, sticky=tk.NW, pady=5)
+        self.letter_body = tk.Text(letter_frame, width=40, height=8, wrap=tk.WORD)
+        self.letter_body.grid(row=2, column=1, pady=5, padx=10)
+        self.letter_body.insert("1.0", "Уважаемый коллега,\n\nПредлагаем вам...\n\nС уважением,\nВаша компания")
+        self.letter_body.bind("<KeyRelease>", self._on_input_change)
+        self.letter_body_error = ttk.Label(letter_frame, text="", foreground="red", font=("Arial", 8))
+        self.letter_body_error.grid(row=3, column=1, sticky=tk.W, padx=10)
+        
+        # ===== СЕКЦИЯ: ПРИЛОЖЕНИЯ =====
+        attachment_frame = self._create_section(form_frame, "📎 Приложения")
+        
+        button_frame = ttk.Frame(attachment_frame)
+        button_frame.grid(row=0, column=0, columnspan=2, pady=10, sticky=tk.W)
+        
+        add_attachment_btn = ttk.Button(button_frame, text="➕ Добавить приложение", 
+                                       command=self.add_attachment)
+        add_attachment_btn.pack(side=tk.LEFT, padx=5)
+        
+        self.attachments_label = ttk.Label(button_frame, text="(нет приложений)", foreground="gray")
+        self.attachments_label.pack(side=tk.LEFT, padx=10)
+        
+        clear_attachments_btn = ttk.Button(button_frame, text="🗑️ Очистить приложения", 
+                                          command=self.clear_attachments)
+        clear_attachments_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Список добавленных приложений
+        self.attachments_listbox = tk.Listbox(attachment_frame, height=4, width=50)
+        self.attachments_listbox.grid(row=1, column=0, columnspan=2, pady=10, padx=10, sticky="ew")
+        
+        # ===== СЕКЦИЯ: ДЕЙСТВИЯ =====
+        action_frame = self._create_section(form_frame, "⚙️ Действия")
+        
+        action_button_frame = ttk.Frame(action_frame)
+        action_button_frame.grid(row=0, column=0, columnspan=2, pady=10)
+        
+        generate_btn = ttk.Button(action_button_frame, text="📄 Генерировать письмо", 
+                                 command=self.generate_letter)
+        generate_btn.pack(side=tk.LEFT, padx=5)
+        
+        template_btn = ttk.Button(action_button_frame, text="📋 Выбрать шаблон", 
+                                 command=self.select_template)
+        template_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Статус
+        self.status_label = ttk.Label(action_frame, text="✓ Готово к работе", foreground="green", font=("Arial", 9))
+        self.status_label.grid(row=1, column=0, columnspan=2, pady=10)
+    
+    def _create_section(self, parent, title):
+        """Создаёт визуальную секцию с заголовком"""
+        section = ttk.LabelFrame(parent, text=title, padding="10")
+        section.pack(fill=tk.X, padx=10, pady=10)
+        return section
+    
+    def _on_input_change(self, event=None):
+        """Обновляет предпросмотр при изменении данных"""
+        self._update_preview()
+        self._validate_fields()
+    
+    def _validate_fields(self):
+        """Валидирует все поля и отображает ошибки"""
+        # Валидация ФИО
+        valid, error = LetterValidator.validate_recipient_name(self.recipient_name.get())
+        self.recipient_name_error.config(text=error if not valid else "✓")
+        
+        # Валидация должности
+        valid, error = LetterValidator.validate_recipient_post(self.recipient_post.get())
+        self.recipient_post_error.config(text=error if not valid else "✓")
+        
+        # Валидация организации
+        valid, error = LetterValidator.validate_recipient_org(self.recipient_org.get())
+        self.recipient_org_error.config(text=error if not valid else "✓")
+        
+        # Валидация темы
+        valid, error = LetterValidator.validate_letter_subject(self.letter_subject.get())
+        self.letter_subject_error.config(text=error if not valid else "✓")
+        
+        # Валидация текста
+        valid, error = LetterValidator.validate_letter_body(self.letter_body.get("1.0", tk.END))
+        self.letter_body_error.config(text=error if not valid else "✓")
+    
+    def _update_preview(self):
+        """Обновляет предпросмотр письма"""
+        self.preview_frame.update_preview(
+            self.recipient_name.get(),
+            self.recipient_post.get(),
+            self.recipient_org.get(),
+            self.letter_subject.get(),
+            self.letter_body.get("1.0", tk.END).strip(),
+            self.attachments
+        )
+    
+    def add_attachment(self):
+        """Добавляет новое приложение"""
+        attachment_num = len(self.attachments) + 1
+        dialog = AttachmentDialog(self.root, attachment_num)
+        self.root.wait_window(dialog.dialog)
+        
+        if dialog.result:
+            self.attachments.append(dialog.result)
+            self._update_attachments_list()
+            self._update_preview()
+            self.status_label.config(text=f"✓ Добавлено приложение ({len(self.attachments)} всего)", 
+                                    foreground="blue")
+    
+    def clear_attachments(self):
+        """Очищает список приложений"""
+        if self.attachments:
+            self.attachments.clear()
+            self._update_attachments_list()
+            self._update_preview()
+            self.status_label.config(text="✓ Приложения очищены", foreground="orange")
+    
+    def _update_attachments_list(self):
+        """Обновляет список приложений в Listbox"""
+        self.attachments_listbox.delete(0, tk.END)
+        
+        if self.attachments:
+            self.attachments_label.config(text=f"({len(self.attachments)} приложение(й))", foreground="green")
+            for i, att in enumerate(self.attachments, 1):
+                self.attachments_listbox.insert(tk.END, f"{i}. {att.title} ({att.page_count} л.)")
+        else:
+            self.attachments_label.config(text="(нет приложений)", foreground="gray")
+    
+    def select_template(self):
+        """Позволяет выбрать шаблон DOCX"""
+        filename = filedialog.askopenfilename(
+            title="Выберите шаблон DOCX",
+            filetypes=[("Word documents", "*.docx"), ("All files", "*.*")]
+        )
+        if filename:
+            self.letter_generator.template_path = filename
+            self.status_label.config(text=f"✓ Шаблон: {os.path.basename(filename)}", 
+                                    foreground="blue")
+    
+    def generate_letter(self):
+        """Генерирует письмо с валидацией"""
+        # Полная валидация
+        validation = LetterValidator.validate_letter_data(
+            self.recipient_name.get(),
+            self.recipient_post.get(),
+            self.recipient_org.get(),
+            self.letter_subject.get(),
+            self.letter_body.get("1.0", tk.END)
+        )
+        
+        if not LetterValidator.is_all_valid(validation):
+            errors = [msg for valid, msg in validation.values() if not valid]
+            error_text = "\n".join(f"• {e}" for e in errors)
+            messagebox.showerror(
+                "Ошибка валидации",
+                f"Пожалуйста, исправьте следующие ошибки:\n\n{error_text}"
+            )
+            return
+        
+        try:
+            # Получаем данные из полей
+            replacements = {
+                "{RECIPIENT_NAME}": self.recipient_name.get(),
+                "{RECIPIENT_POST}": self.recipient_post.get(),
+                "{RECIPIENT_ORG}": self.recipient_org.get(),
+                "{LETTER_SUBJECT}": self.letter_subject.get(),
+                "{LETTER_BODY}": self.letter_body.get("1.0", tk.END)
+            }
+            
+            # Генерируем письмо
+            output_path = self.letter_generator.generate(replacements, self.attachments)
+            
+            self.status_label.config(text=f"✓ Письмо создано: {os.path.basename(output_path)}", 
+                                    foreground="green")
+            messagebox.showinfo(
+                "Успех",
+                f"Письмо создано успешно!\n\n{output_path}\n\nФайл сохранён в папке 'generated_letters/'"
+            )
+            
+        except Exception as e:
+            self.status_label.config(text="✗ Ошибка при создании письма", foreground="red")
+            messagebox.showerror("Ошибка", f"Ошибка: {str(e)}")
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = LetterGeneratorApp(root)
+    root.mainloop()
