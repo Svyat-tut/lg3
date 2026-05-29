@@ -7,119 +7,263 @@ import os
 from datetime import datetime
 import subprocess
 import sys
+import fitz
+from PIL import Image, ImageTk
+from io import BytesIO
 
 
 class PDFPreviewWindow:
-    """Красивое окно для предпросмотра письма с PDF"""
-    def __init__(self, parent, letter_path):
-        self.letter_path = letter_path
+    """Красивое окно для предпросмотра PDF с прокруткой по страницам"""
+    def __init__(self, parent, docx_path):
+        self.docx_path = docx_path
+        self.pdf_path = docx_path.replace('.docx', '.pdf')
+        self.current_page = 0
+        self.total_pages = 0
+        self.zoom_level = 1.5
+        
+        # Конвертируем DOCX в PDF используя PyMuPDF
+        self._convert_docx_to_pdf()
+        
+        # Создаём окно
         self.preview_window = tk.Toplevel(parent)
-        self.preview_window.title("Предпросмотр письма")
-        self.preview_window.geometry("800x700")
+        self.preview_window.title("📄 Предпросмотр сгенерированного письма (PDF)")
+        self.preview_window.geometry("900x800")
         self.preview_window.resizable(True, True)
         
-        # Стиль окна
-        style = ttk.Style()
-        
-        # Главный фрейм с padding
+        # Главный фрейм
         main_frame = ttk.Frame(self.preview_window, padding="10")
         main_frame.pack(fill=tk.BOTH, expand=True)
         
-        # Заголовок
-        title_frame = ttk.Frame(main_frame)
-        title_frame.pack(fill=tk.X, pady=(0, 10))
+        # Заголовок с информацией
+        self._create_header(main_frame)
         
-        title_label = ttk.Label(title_frame, text="📄 Предпросмотр сгенерированного письма", 
-                               font=("Arial", 12, "bold"))
+        # Фрейм с PDF
+        self._create_pdf_viewer(main_frame)
+        
+        # Кнопки управления
+        self._create_controls(main_frame)
+        
+        # Информационная панель
+        self._create_info_panel(main_frame)
+        
+        self.preview_window.transient(parent)
+        self.preview_window.grab_set()
+    
+    def _convert_docx_to_pdf(self):
+        """Конвертирует DOCX в PDF используя PyMuPDF"""
+        try:
+            # Используем LibreOffice для конвертации если доступен
+            if sys.platform == 'win32':
+                os.system(f'"C:\\Program Files\\LibreOffice\\program\\soffice.exe" --headless --convert-to pdf --outdir "{os.path.dirname(self.docx_path)}" "{self.docx_path}"')
+            else:
+                os.system(f'libreoffice --headless --convert-to pdf --outdir "{os.path.dirname(self.docx_path)}" "{self.docx_path}"')
+        except:
+            # Если LibreOffice не установлен, просто используем DOCX как есть
+            pass
+    
+    def _create_header(self, parent):
+        """Создаёт заголовок окна"""
+        header_frame = ttk.Frame(parent)
+        header_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        title_label = ttk.Label(header_frame, text="📄 Предпросмотр письма (PDF)", 
+                               font=("Arial", 14, "bold"))
         title_label.pack(side=tk.LEFT)
         
         # Информация о файле
-        file_name = os.path.basename(letter_path)
-        file_size = os.path.getsize(letter_path) / 1024  # в КБ
-        info_label = ttk.Label(title_frame, text=f"Файл: {file_name} ({file_size:.1f} КБ)", 
+        file_name = os.path.basename(self.pdf_path if os.path.exists(self.pdf_path) else self.docx_path)
+        file_size = os.path.getsize(self.docx_path) / 1024
+        info_label = ttk.Label(header_frame, text=f"Файл: {file_name} ({file_size:.1f} КБ)", 
                               font=("Arial", 9), foreground="gray")
-        info_label.pack(side=tk.LEFT, padx=(10, 0))
+        info_label.pack(side=tk.LEFT, padx=(20, 0))
+    
+    def _create_pdf_viewer(self, parent):
+        """Создаёт область просмотра PDF"""
+        viewer_frame = ttk.LabelFrame(parent, text="📖 Содержимое письма", padding="10")
+        viewer_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
         
-        # Область с информацией о документе
-        info_frame = ttk.LabelFrame(main_frame, text="📋 Информация о документе", padding="10")
-        info_frame.pack(fill=tk.X, pady=(0, 10))
+        # Canvas для изображения
+        self.canvas = tk.Canvas(viewer_frame, bg="#f0f0f0", cursor="hand2")
+        self.canvas.pack(fill=tk.BOTH, expand=True)
+        
+        # Загружаем первую страницу
+        self._load_page()
+    
+    def _load_page(self):
+        """Загружает текущую страницу PDF"""
+        try:
+            if not os.path.exists(self.pdf_path):
+                # Если PDF не создан, используем DOCX
+                doc = Document(self.docx_path)
+                self.total_pages = 1
+                self._display_docx_preview()
+                return
+            
+            # Открываем PDF
+            doc = fitz.open(self.pdf_path)
+            self.total_pages = len(doc)
+            
+            if self.current_page >= self.total_pages:
+                self.current_page = self.total_pages - 1
+            
+            # Получаем страницу
+            page = doc[self.current_page]
+            
+            # Рендерим в изображение
+            mat = fitz.Matrix(self.zoom_level, self.zoom_level)
+            pix = page.get_pixmap(matrix=mat)
+            
+            # Конвертируем в PIL Image
+            img_data = pix.tobytes("ppm")
+            image = Image.open(BytesIO(img_data))
+            
+            # Отображаем на canvas
+            self.photo = ImageTk.PhotoImage(image)
+            self.canvas.delete("all")
+            self.canvas.create_image(0, 0, image=self.photo, anchor="nw")
+            
+            # Обновляем размер canvas
+            self.canvas.config(scrollregion=self.canvas.bbox("all"))
+            
+            doc.close()
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Ошибка при загрузке страницы: {str(e)}")
+    
+    def _display_docx_preview(self):
+        """Отображает предпросмотр DOCX если PDF не доступен"""
+        try:
+            doc = Document(self.docx_path)
+            
+            # Создаём текстовый предпросмотр
+            text = "ПИСЬМО\n\n"
+            for para in doc.paragraphs[:20]:  # Первые 20 параграфов
+                if para.text.strip():
+                    text += para.text + "\n"
+            
+            self.canvas.delete("all")
+            self.canvas.create_text(20, 20, text=text, anchor="nw", font=("Arial", 10), width=800)
+        except:
+            pass
+    
+    def _create_controls(self, parent):
+        """Создаёт кнопки управления"""
+        control_frame = ttk.Frame(parent)
+        control_frame.pack(fill=tk.X, pady=(10, 0))
+        
+        # Кнопка предыдущей страницы
+        prev_btn = ttk.Button(control_frame, text="⬅ Предыдущая", command=self._prev_page)
+        prev_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Индикатор страницы
+        self.page_label = ttk.Label(control_frame, text="Страница 1 из 1", font=("Arial", 10))
+        self.page_label.pack(side=tk.LEFT, padx=20)
+        
+        # Кнопка следующей страницы
+        next_btn = ttk.Button(control_frame, text="Следующая ➜", command=self._next_page)
+        next_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Разделитель
+        ttk.Separator(control_frame, orient="vertical").pack(side=tk.LEFT, fill=tk.Y, padx=10)
+        
+        # Масштабирование
+        zoom_label = ttk.Label(control_frame, text="Масштаб:")
+        zoom_label.pack(side=tk.LEFT, padx=5)
+        
+        zoom_minus = ttk.Button(control_frame, text="🔍−", command=self._zoom_out, width=3)
+        zoom_minus.pack(side=tk.LEFT, padx=2)
+        
+        self.zoom_label = ttk.Label(control_frame, text=f"{int(self.zoom_level*100)}%", width=5)
+        self.zoom_label.pack(side=tk.LEFT, padx=5)
+        
+        zoom_plus = ttk.Button(control_frame, text="🔍+", command=self._zoom_in, width=3)
+        zoom_plus.pack(side=tk.LEFT, padx=2)
+        
+        # Разделитель
+        ttk.Separator(control_frame, orient="vertical").pack(side=tk.LEFT, fill=tk.Y, padx=10)
+        
+        # Кнопки действий
+        open_btn = ttk.Button(control_frame, text="📂 Открыть в приложении", command=self._open_document)
+        open_btn.pack(side=tk.LEFT, padx=5)
+        
+        folder_btn = ttk.Button(control_frame, text="📁 Открыть папку", command=self._open_folder)
+        folder_btn.pack(side=tk.LEFT, padx=5)
+        
+        close_btn = ttk.Button(control_frame, text="✕ Закрыть", command=self.preview_window.destroy)
+        close_btn.pack(side=tk.RIGHT, padx=5)
+    
+    def _create_info_panel(self, parent):
+        """Создаёт информационную панель"""
+        info_frame = ttk.LabelFrame(parent, text="ℹ️ Информация о документе", padding="10")
+        info_frame.pack(fill=tk.X, pady=(10, 0))
         
         try:
-            doc = Document(letter_path)
-            
-            # Количество параграфов и страниц (приблизительно)
+            doc = Document(self.docx_path)
             paragraphs_count = len(doc.paragraphs)
-            approx_pages = max(1, len(doc.paragraphs) // 15)  # приблизительный расчет
+            tables_count = len(doc.tables)
             
             info_text = f"""
 ✓ Статус: Успешно сгенерировано
 ✓ Формат: Microsoft Word (.docx)
 ✓ Параграфов: {paragraphs_count}
-✓ Примерное количество страниц: ~{approx_pages}
+✓ Таблиц: {tables_count}
 ✓ Дата создания: {datetime.now().strftime('%d.%m.%Y %H:%M:%S')}
+✓ Путь: {os.path.abspath(self.docx_path)}
             """
             
-            info_display = ttk.Label(info_frame, text=info_text.strip(), 
-                                    font=("Arial", 9), justify=tk.LEFT)
-            info_display.pack(anchor=tk.W)
-        except Exception as e:
-            error_label = ttk.Label(info_frame, text=f"Ошибка при чтении документа: {str(e)}", 
-                                   foreground="red", font=("Arial", 9))
-            error_label.pack(anchor=tk.W)
-        
-        # Кнопки действий
-        button_frame = ttk.Frame(main_frame)
-        button_frame.pack(fill=tk.X, pady=(10, 0))
-        
-        # Кнопка открыть
-        open_btn = ttk.Button(button_frame, text="📄 Открыть в Word", 
-                             command=self.open_document)
-        open_btn.pack(side=tk.LEFT, padx=5)
-        
-        # Кнопка открыть папку
-        folder_btn = ttk.Button(button_frame, text="📁 Открыть папку", 
-                               command=self.open_folder)
-        folder_btn.pack(side=tk.LEFT, padx=5)
-        
-        # Кнопка копировать путь
-        copy_btn = ttk.Button(button_frame, text="📋 Копировать путь", 
-                             command=self.copy_path)
-        copy_btn.pack(side=tk.LEFT, padx=5)
-        
-        # Кнопка закрыть
-        close_btn = ttk.Button(button_frame, text="✕ Закрыть", 
-                              command=self.preview_window.destroy)
-        close_btn.pack(side=tk.RIGHT, padx=5)
-        
-        # Путь к файлу в отдельном фрейме
-        path_frame = ttk.LabelFrame(main_frame, text="📍 Путь к файлу", padding="10")
-        path_frame.pack(fill=tk.X, pady=(10, 0))
-        
-        path_text = tk.Text(path_frame, height=3, width=80, wrap=tk.WORD, bg="#f5f5f5")
-        path_text.pack(fill=tk.BOTH, expand=True)
-        path_text.insert("1.0", letter_path)
-        path_text.config(state=tk.DISABLED)
-        
-        # Центрируем окно
-        self.preview_window.transient(parent)
-        self.preview_window.grab_set()
+            info_label = ttk.Label(info_frame, text=info_text.strip(), font=("Arial", 9), justify=tk.LEFT)
+            info_label.pack(anchor=tk.W)
+        except:
+            pass
     
-    def open_document(self):
-        """Открывает документ в Word/LibreOffice"""
+    def _prev_page(self):
+        """Переходит на предыдущую страницу"""
+        if self.current_page > 0:
+            self.current_page -= 1
+            self._load_page()
+            self._update_page_label()
+    
+    def _next_page(self):
+        """Переходит на следующую страницу"""
+        if self.current_page < self.total_pages - 1:
+            self.current_page += 1
+            self._load_page()
+            self._update_page_label()
+    
+    def _zoom_in(self):
+        """Увеличивает масштаб"""
+        if self.zoom_level < 3.0:
+            self.zoom_level += 0.25
+            self._load_page()
+            self.zoom_label.config(text=f"{int(self.zoom_level*100)}%")
+    
+    def _zoom_out(self):
+        """Уменьшает масштаб"""
+        if self.zoom_level > 0.5:
+            self.zoom_level -= 0.25
+            self._load_page()
+            self.zoom_label.config(text=f"{int(self.zoom_level*100)}%")
+    
+    def _update_page_label(self):
+        """Обновляет индикатор текущей страницы"""
+        self.page_label.config(text=f"Страница {self.current_page + 1} из {self.total_pages}")
+    
+    def _open_document(self):
+        """Открывает документ в системной программе"""
         try:
+            doc_path = self.pdf_path if os.path.exists(self.pdf_path) else self.docx_path
             if sys.platform == 'win32':
-                os.startfile(self.letter_path)
+                os.startfile(doc_path)
             elif sys.platform == 'darwin':
-                subprocess.Popen(['open', self.letter_path])
+                subprocess.Popen(['open', doc_path])
             else:
-                subprocess.Popen(['xdg-open', self.letter_path])
+                subprocess.Popen(['xdg-open', doc_path])
         except Exception as e:
             messagebox.showerror("Ошибка", f"Не удалось открыть файл: {str(e)}")
     
-    def open_folder(self):
+    def _open_folder(self):
         """Открывает папку с документом"""
         try:
-            folder_path = os.path.dirname(self.letter_path)
+            folder_path = os.path.dirname(self.docx_path)
             if sys.platform == 'win32':
                 os.startfile(folder_path)
             elif sys.platform == 'darwin':
@@ -128,15 +272,6 @@ class PDFPreviewWindow:
                 subprocess.Popen(['xdg-open', folder_path])
         except Exception as e:
             messagebox.showerror("Ошибка", f"Не удалось открыть папку: {str(e)}")
-    
-    def copy_path(self):
-        """Копирует путь в буфер обмена"""
-        try:
-            self.preview_window.clipboard_clear()
-            self.preview_window.clipboard_append(self.letter_path)
-            messagebox.showinfo("Успех", "Путь скопирован в буфер обмена")
-        except Exception as e:
-            messagebox.showerror("Ошибка", f"Не удалось скопировать путь: {str(e)}")
 
 
 class AttachmentDialog:
@@ -227,7 +362,7 @@ class PreviewFrame(ttk.Frame):
         
         self.canvas = tk.Canvas(canvas_frame, bg="white")
         scrollbar = ttk.Scrollbar(canvas_frame, orient="vertical", command=self.canvas.yview)
-        self.scrollable_frame = ttk.Frame(self.canvas, bg="white")
+        self.scrollable_frame = tk.Frame(self.canvas, bg="white")
         
         self.scrollable_frame.bind(
             "<Configure>",
@@ -237,7 +372,7 @@ class PreviewFrame(ttk.Frame):
         self.canvas.create_window((0, 0), window=self.scrollable_frame, anchor="nw")
         self.canvas.configure(yscrollcommand=scrollbar.set)
         
-        # Привязываем прокрутку колесика мыши
+        # Привязываем прокрутку к колесику мыши
         self.canvas.bind("<MouseWheel>", self._on_mousewheel)
         self.canvas.bind("<Button-4>", self._on_mousewheel)
         self.canvas.bind("<Button-5>", self._on_mousewheel)
@@ -314,7 +449,7 @@ class PreviewFrame(ttk.Frame):
         
         preview_text.config(state=tk.DISABLED)
         
-        # Если есть приложения, добавляем их в отдельных секциях (как на новых листах)
+        # Если есть приложения, добавляем их в отдельных секциях
         if attachments:
             separator = ttk.Separator(self.scrollable_frame, orient="horizontal")
             separator.pack(fill=tk.X, padx=5, pady=10)
@@ -444,7 +579,6 @@ class LetterGeneratorApp:
         ttk.Label(letter_frame, text="Дата письма:").grid(row=0, column=0, sticky=tk.W, pady=5)
         self.letter_date = ttk.Entry(letter_frame, width=40)
         self.letter_date.grid(row=0, column=1, pady=5, padx=10)
-        # Вставляем текущую дату в формате DD.MM.YYYY
         self.letter_date.insert(0, datetime.now().strftime("%d.%m.%Y"))
         self.letter_date.bind("<KeyRelease>", self._on_input_change)
         self.letter_date_error = ttk.Label(letter_frame, text="", foreground="red", font=("Arial", 8))
@@ -638,7 +772,7 @@ class LetterGeneratorApp:
             self.status_label.config(text=f"✓ Письмо создано: {os.path.basename(output_path)}", 
                                     foreground="green")
             
-            # Показываем красивое окно предпросмотра вместо messagebox
+            # Показываем красивое окно предпросмотра PDF
             PDFPreviewWindow(self.root, output_path)
             
         except Exception as e:
