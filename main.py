@@ -4,6 +4,139 @@ from letter_generator import LetterGenerator, Attachment
 from validators import LetterValidator
 from docx import Document
 import os
+from datetime import datetime
+import subprocess
+import sys
+
+
+class PDFPreviewWindow:
+    """Красивое окно для предпросмотра письма с PDF"""
+    def __init__(self, parent, letter_path):
+        self.letter_path = letter_path
+        self.preview_window = tk.Toplevel(parent)
+        self.preview_window.title("Предпросмотр письма")
+        self.preview_window.geometry("800x700")
+        self.preview_window.resizable(True, True)
+        
+        # Стиль окна
+        style = ttk.Style()
+        
+        # Главный фрейм с padding
+        main_frame = ttk.Frame(self.preview_window, padding="10")
+        main_frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Заголовок
+        title_frame = ttk.Frame(main_frame)
+        title_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        title_label = ttk.Label(title_frame, text="📄 Предпросмотр сгенерированного письма", 
+                               font=("Arial", 12, "bold"))
+        title_label.pack(side=tk.LEFT)
+        
+        # Информация о файле
+        file_name = os.path.basename(letter_path)
+        file_size = os.path.getsize(letter_path) / 1024  # в КБ
+        info_label = ttk.Label(title_frame, text=f"Файл: {file_name} ({file_size:.1f} КБ)", 
+                              font=("Arial", 9), foreground="gray")
+        info_label.pack(side=tk.LEFT, padx=(10, 0))
+        
+        # Область с информацией о документе
+        info_frame = ttk.LabelFrame(main_frame, text="📋 Информация о документе", padding="10")
+        info_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        try:
+            doc = Document(letter_path)
+            
+            # Количество параграфов и страниц (приблизительно)
+            paragraphs_count = len(doc.paragraphs)
+            approx_pages = max(1, len(doc.paragraphs) // 15)  # примерный расчет
+            
+            info_text = f"""
+✓ Статус: Успешно сгенерирован
+✓ Формат: Microsoft Word (.docx)
+✓ Параграфов: {paragraphs_count}
+✓ Примерное количество страниц: ~{approx_pages}
+✓ Дата создания: {datetime.now().strftime('%d.%m.%Y %H:%M:%S')}
+            """
+            
+            info_display = ttk.Label(info_frame, text=info_text.strip(), 
+                                    font=("Arial", 9), justify=tk.LEFT)
+            info_display.pack(anchor=tk.W)
+        except Exception as e:
+            error_label = ttk.Label(info_frame, text=f"Ошибка при чтении документа: {str(e)}", 
+                                   foreground="red", font=("Arial", 9))
+            error_label.pack(anchor=tk.W)
+        
+        # Кнопки действий
+        button_frame = ttk.Frame(main_frame)
+        button_frame.pack(fill=tk.X, pady=(10, 0))
+        
+        # Кнопка открыть
+        open_btn = ttk.Button(button_frame, text="📂 Открыть в Word", 
+                             command=self.open_document)
+        open_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Кнопка открыть папку
+        folder_btn = ttk.Button(button_frame, text="📁 Открыть папку", 
+                               command=self.open_folder)
+        folder_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Кнопка копировать путь
+        copy_btn = ttk.Button(button_frame, text="📋 Копировать путь", 
+                             command=self.copy_path)
+        copy_btn.pack(side=tk.LEFT, padx=5)
+        
+        # Кнопка закрыть
+        close_btn = ttk.Button(button_frame, text="✕ Закрыть", 
+                              command=self.preview_window.destroy)
+        close_btn.pack(side=tk.RIGHT, padx=5)
+        
+        # Путь к файлу в отдельном фрейме
+        path_frame = ttk.LabelFrame(main_frame, text="📍 Путь к файлу", padding="10")
+        path_frame.pack(fill=tk.X, pady=(10, 0))
+        
+        path_text = tk.Text(path_frame, height=3, width=80, wrap=tk.WORD, bg="#f5f5f5")
+        path_text.pack(fill=tk.BOTH, expand=True)
+        path_text.insert("1.0", letter_path)
+        path_text.config(state=tk.DISABLED)
+        
+        # Центрируем окно
+        self.preview_window.transient(parent)
+        self.preview_window.grab_set()
+    
+    def open_document(self):
+        """Открывает документ в Word/LibreOffice"""
+        try:
+            if sys.platform == 'win32':
+                os.startfile(self.letter_path)
+            elif sys.platform == 'darwin':
+                subprocess.Popen(['open', self.letter_path])
+            else:
+                subprocess.Popen(['xdg-open', self.letter_path])
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось открыть файл: {str(e)}")
+    
+    def open_folder(self):
+        """Открывает папку с документом"""
+        try:
+            folder_path = os.path.dirname(self.letter_path)
+            if sys.platform == 'win32':
+                os.startfile(folder_path)
+            elif sys.platform == 'darwin':
+                subprocess.Popen(['open', folder_path])
+            else:
+                subprocess.Popen(['xdg-open', folder_path])
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось открыть папку: {str(e)}")
+    
+    def copy_path(self):
+        """Копирует путь в буфер обмена"""
+        try:
+            self.preview_window.clipboard_clear()
+            self.preview_window.clipboard_append(self.letter_path)
+            messagebox.showinfo("Успех", "Путь скопирован в буфер обмена")
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось скопировать путь: {str(e)}")
 
 
 class AttachmentDialog:
@@ -105,9 +238,10 @@ class PreviewFrame(ttk.Frame):
         self.preview_text.tag_config("section", font=("Arial", 10, "bold"), foreground="#003366")
         self.preview_text.tag_config("content", font=("Arial", 9))
         self.preview_text.tag_config("indent", lmargin2=20)
+        self.preview_text.tag_config("date", font=("Arial", 9), foreground="#666666")
     
     def update_preview(self, recipient_name, recipient_post, recipient_org, 
-                      subject, body, attachments):
+                      subject, body, letter_date, attachments):
         """Обновляет предпросмотр письма"""
         self.preview_text.config(state=tk.NORMAL)
         self.preview_text.delete(1.0, tk.END)
@@ -115,6 +249,11 @@ class PreviewFrame(ttk.Frame):
         # Заголовок
         self.preview_text.insert(tk.END, "ПИСЬМО\n", "header")
         self.preview_text.insert(tk.END, "\n")
+        
+        # Дата
+        if letter_date:
+            self.preview_text.insert(tk.END, f"Дата: {letter_date}\n", "date")
+            self.preview_text.insert(tk.END, "\n")
         
         # Информация о получателе
         self.preview_text.insert(tk.END, "Кому:\n", "section")
@@ -238,21 +377,33 @@ class LetterGeneratorApp:
         # ===== СЕКЦИЯ: ОСНОВНОЙ ТЕКСТ ПИСЬМА =====
         letter_frame = self._create_section(form_frame, "📝 Основной текст письма")
         
-        ttk.Label(letter_frame, text="Тема письма:").grid(row=0, column=0, sticky=tk.W, pady=5)
+        ttk.Label(letter_frame, text="Дата письма:").grid(row=0, column=0, sticky=tk.W, pady=5)
+        self.letter_date = ttk.Entry(letter_frame, width=40)
+        self.letter_date.grid(row=0, column=1, pady=5, padx=10)
+        # Вставляем текущую дату в формате DD.MM.YYYY
+        self.letter_date.insert(0, datetime.now().strftime("%d.%m.%Y"))
+        self.letter_date.bind("<KeyRelease>", self._on_input_change)
+        self.letter_date_error = ttk.Label(letter_frame, text="", foreground="red", font=("Arial", 8))
+        self.letter_date_error.grid(row=1, column=1, sticky=tk.W, padx=10)
+        date_hint = ttk.Label(letter_frame, text="Формат: DD.MM.YYYY или DD/MM/YYYY", 
+                             font=("Arial", 8), foreground="gray")
+        date_hint.grid(row=1, column=0, sticky=tk.W, padx=10, pady=2)
+        
+        ttk.Label(letter_frame, text="Тема письма:").grid(row=2, column=0, sticky=tk.W, pady=5)
         self.letter_subject = ttk.Entry(letter_frame, width=40)
-        self.letter_subject.grid(row=0, column=1, pady=5, padx=10)
+        self.letter_subject.grid(row=2, column=1, pady=5, padx=10)
         self.letter_subject.insert(0, "Предложение о сотрудничестве")
         self.letter_subject.bind("<KeyRelease>", self._on_input_change)
         self.letter_subject_error = ttk.Label(letter_frame, text="", foreground="red", font=("Arial", 8))
-        self.letter_subject_error.grid(row=1, column=1, sticky=tk.W, padx=10)
+        self.letter_subject_error.grid(row=3, column=1, sticky=tk.W, padx=10)
         
-        ttk.Label(letter_frame, text="Текст письма:").grid(row=2, column=0, sticky=tk.NW, pady=5)
+        ttk.Label(letter_frame, text="Текст письма:").grid(row=4, column=0, sticky=tk.NW, pady=5)
         self.letter_body = tk.Text(letter_frame, width=40, height=8, wrap=tk.WORD)
-        self.letter_body.grid(row=2, column=1, pady=5, padx=10)
+        self.letter_body.grid(row=4, column=1, pady=5, padx=10)
         self.letter_body.insert("1.0", "Уважаемый коллега,\n\nПредлагаем вам...\n\nС уважением,\nВаша компания")
         self.letter_body.bind("<KeyRelease>", self._on_input_change)
         self.letter_body_error = ttk.Label(letter_frame, text="", foreground="red", font=("Arial", 8))
-        self.letter_body_error.grid(row=3, column=1, sticky=tk.W, padx=10)
+        self.letter_body_error.grid(row=5, column=1, sticky=tk.W, padx=10)
         
         # ===== СЕКЦИЯ: ПРИЛОЖЕНИЯ =====
         attachment_frame = self._create_section(form_frame, "📎 Приложения")
@@ -318,6 +469,10 @@ class LetterGeneratorApp:
         valid, error = LetterValidator.validate_recipient_org(self.recipient_org.get())
         self.recipient_org_error.config(text=error if not valid else "✓")
         
+        # Валидация даты
+        valid, error, _ = LetterValidator.validate_letter_date(self.letter_date.get())
+        self.letter_date_error.config(text=error if not valid else "✓")
+        
         # Валидация темы
         valid, error = LetterValidator.validate_letter_subject(self.letter_subject.get())
         self.letter_subject_error.config(text=error if not valid else "✓")
@@ -334,6 +489,7 @@ class LetterGeneratorApp:
             self.recipient_org.get(),
             self.letter_subject.get(),
             self.letter_body.get("1.0", tk.END).strip(),
+            self.letter_date.get(),
             self.attachments
         )
     
@@ -388,7 +544,8 @@ class LetterGeneratorApp:
             self.recipient_post.get(),
             self.recipient_org.get(),
             self.letter_subject.get(),
-            self.letter_body.get("1.0", tk.END)
+            self.letter_body.get("1.0", tk.END),
+            self.letter_date.get()
         )
         
         if not LetterValidator.is_all_valid(validation):
@@ -406,6 +563,7 @@ class LetterGeneratorApp:
                 "{RECIPIENT_NAME}": self.recipient_name.get(),
                 "{RECIPIENT_POST}": self.recipient_post.get(),
                 "{RECIPIENT_ORG}": self.recipient_org.get(),
+                "{LETTER_DATE}": self.letter_date.get(),
                 "{LETTER_SUBJECT}": self.letter_subject.get(),
                 "{LETTER_BODY}": self.letter_body.get("1.0", tk.END)
             }
@@ -415,10 +573,9 @@ class LetterGeneratorApp:
             
             self.status_label.config(text=f"✓ Письмо создано: {os.path.basename(output_path)}", 
                                     foreground="green")
-            messagebox.showinfo(
-                "Успех",
-                f"Письмо создано успешно!\n\n{output_path}\n\nФайл сохранён в папке 'generated_letters/'"
-            )
+            
+            # Показываем красивое окно предпросмотра вместо messagebox
+            PDFPreviewWindow(self.root, output_path)
             
         except Exception as e:
             self.status_label.config(text="✗ Ошибка при создании письма", foreground="red")

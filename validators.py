@@ -1,4 +1,6 @@
 """Модуль для валидации данных письма"""
+import re
+from datetime import datetime
 
 class LetterValidator:
     """Класс для валидации полей письма"""
@@ -67,6 +69,30 @@ class LetterValidator:
         return True, ""
     
     @staticmethod
+    def validate_letter_date(date_str: str) -> tuple:
+        """
+        Валидирует дату письма (формат: DD.MM.YYYY или DD/MM/YYYY)
+        Returns: (is_valid, error_message, date_object)
+        """
+        if not date_str or not date_str.strip():
+            return False, "Дата не может быть пустой", None
+        
+        date_str = date_str.strip()
+        
+        # Проверяем форматы DD.MM.YYYY или DD/MM/YYYY
+        for date_format in ('%d.%m.%Y', '%d/%m/%Y'):
+            try:
+                date_obj = datetime.strptime(date_str, date_format)
+                # Проверяем, что дата не в будущем
+                if date_obj > datetime.now():
+                    return False, "Дата не может быть в будущем", None
+                return True, "", date_obj
+            except ValueError:
+                continue
+        
+        return False, "Неверный формат даты. Используйте DD.MM.YYYY или DD/MM/YYYY", None
+    
+    @staticmethod
     def validate_attachment_title(title: str) -> tuple:
         """
         Валидирует заголовок приложения
@@ -104,7 +130,7 @@ class LetterValidator:
     
     @staticmethod
     def validate_letter_data(recipient_name: str, recipient_post: str,
-                             recipient_org: str, subject: str, body: str) -> dict:
+                             recipient_org: str, subject: str, body: str, date_str: str = "") -> dict:
         """
         Полная валидация всех основных полей письма
         Returns: dict с результатами валидации каждого поля
@@ -116,6 +142,10 @@ class LetterValidator:
         results['recipient_org'] = LetterValidator.validate_recipient_org(recipient_org)
         results['subject'] = LetterValidator.validate_letter_subject(subject)
         results['body'] = LetterValidator.validate_letter_body(body)
+        
+        if date_str.strip():
+            valid, error, _ = LetterValidator.validate_letter_date(date_str)
+            results['date'] = (valid, error)
         
         return results
     
