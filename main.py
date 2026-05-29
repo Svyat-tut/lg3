@@ -49,10 +49,10 @@ class PDFPreviewWindow:
             
             # Количество параграфов и страниц (приблизительно)
             paragraphs_count = len(doc.paragraphs)
-            approx_pages = max(1, len(doc.paragraphs) // 15)  # примерный расчет
+            approx_pages = max(1, len(doc.paragraphs) // 15)  # приблизительный расчет
             
             info_text = f"""
-✓ Статус: Успешно сгенерирован
+✓ Статус: Успешно сгенерировано
 ✓ Формат: Microsoft Word (.docx)
 ✓ Параграфов: {paragraphs_count}
 ✓ Примерное количество страниц: ~{approx_pages}
@@ -72,7 +72,7 @@ class PDFPreviewWindow:
         button_frame.pack(fill=tk.X, pady=(10, 0))
         
         # Кнопка открыть
-        open_btn = ttk.Button(button_frame, text="📂 Открыть в Word", 
+        open_btn = ttk.Button(button_frame, text="📄 Открыть в Word", 
                              command=self.open_document)
         open_btn.pack(side=tk.LEFT, padx=5)
         
@@ -213,7 +213,7 @@ class AttachmentDialog:
 
 
 class PreviewFrame(ttk.Frame):
-    """Фрейм с предпросмотром письма"""
+    """Фрейм с предпросмотром письма и приложений с прокруткой"""
     def __init__(self, parent, **kwargs):
         super().__init__(parent, **kwargs)
         
@@ -221,68 +221,132 @@ class PreviewFrame(ttk.Frame):
         header = ttk.Label(self, text="📄 Предпросмотр письма", font=("Arial", 11, "bold"))
         header.pack(pady=5)
         
-        # Область для текста с прокруткой
-        text_frame = ttk.Frame(self)
-        text_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        # Создаем Canvas для прокрутки
+        canvas_frame = ttk.Frame(self)
+        canvas_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
         
-        scrollbar = ttk.Scrollbar(text_frame)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.canvas = tk.Canvas(canvas_frame, bg="white")
+        scrollbar = ttk.Scrollbar(canvas_frame, orient="vertical", command=self.canvas.yview)
+        self.scrollable_frame = ttk.Frame(self.canvas, bg="white")
         
-        self.preview_text = tk.Text(text_frame, wrap=tk.WORD, state=tk.DISABLED,
-                                    yscrollcommand=scrollbar.set, height=20, width=50)
-        self.preview_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.config(command=self.preview_text.yview)
+        self.scrollable_frame.bind(
+            "<Configure>",
+            lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        )
         
-        # Настройка тегов для форматирования
-        self.preview_text.tag_config("header", font=("Arial", 12, "bold"), justify=tk.CENTER)
-        self.preview_text.tag_config("section", font=("Arial", 10, "bold"), foreground="#003366")
-        self.preview_text.tag_config("content", font=("Arial", 9))
-        self.preview_text.tag_config("indent", lmargin2=20)
-        self.preview_text.tag_config("date", font=("Arial", 9), foreground="#666666")
+        self.canvas.create_window((0, 0), window=self.scrollable_frame, anchor="nw")
+        self.canvas.configure(yscrollcommand=scrollbar.set)
+        
+        # Привязываем прокрутку колесика мыши
+        self.canvas.bind("<MouseWheel>", self._on_mousewheel)
+        self.canvas.bind("<Button-4>", self._on_mousewheel)
+        self.canvas.bind("<Button-5>", self._on_mousewheel)
+        
+        self.canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+    
+    def _on_mousewheel(self, event):
+        """Обработка прокрутки колесика мыши"""
+        if event.num == 5 or event.delta < 0:
+            self.canvas.yview_scroll(3, "units")
+        elif event.num == 4 or event.delta > 0:
+            self.canvas.yview_scroll(-3, "units")
     
     def update_preview(self, recipient_name, recipient_post, recipient_org, 
                       subject, body, letter_date, attachments):
-        """Обновляет предпросмотр письма"""
-        self.preview_text.config(state=tk.NORMAL)
-        self.preview_text.delete(1.0, tk.END)
+        """Обновляет предпросмотр письма и приложений"""
+        # Очищаем предыдущий контент
+        for widget in self.scrollable_frame.winfo_children():
+            widget.destroy()
+        
+        # Создаем текстовое поле для основного письма
+        letter_frame = ttk.LabelFrame(self.scrollable_frame, text="📝 Основное письмо", padding="10")
+        letter_frame.pack(fill=tk.BOTH, expand=False, padx=5, pady=5)
+        
+        preview_text = tk.Text(letter_frame, wrap=tk.WORD, state=tk.DISABLED, height=15, width=60, bg="#f9f9f9")
+        preview_text.pack(fill=tk.BOTH, expand=True)
+        
+        # Настройка тегов для форматирования
+        preview_text.tag_config("header", font=("Arial", 12, "bold"), justify=tk.CENTER)
+        preview_text.tag_config("section", font=("Arial", 10, "bold"), foreground="#003366")
+        preview_text.tag_config("content", font=("Arial", 9))
+        preview_text.tag_config("indent", lmargin2=20)
+        preview_text.tag_config("date", font=("Arial", 9), foreground="#666666")
+        
+        # Заполняем текст
+        preview_text.config(state=tk.NORMAL)
         
         # Заголовок
-        self.preview_text.insert(tk.END, "ПИСЬМО\n", "header")
-        self.preview_text.insert(tk.END, "\n")
+        preview_text.insert(tk.END, "ПИСЬМО\n", "header")
+        preview_text.insert(tk.END, "\n")
         
         # Дата
         if letter_date:
-            self.preview_text.insert(tk.END, f"Дата: {letter_date}\n", "date")
-            self.preview_text.insert(tk.END, "\n")
+            preview_text.insert(tk.END, f"Дата: {letter_date}\n", "date")
+            preview_text.insert(tk.END, "\n")
         
         # Информация о получателе
-        self.preview_text.insert(tk.END, "Кому:\n", "section")
+        preview_text.insert(tk.END, "Кому:\n", "section")
         if recipient_post:
-            self.preview_text.insert(tk.END, f"  {recipient_post}\n", "indent")
+            preview_text.insert(tk.END, f"  {recipient_post}\n", "indent")
         if recipient_name:
-            self.preview_text.insert(tk.END, f"  {recipient_name}\n", "indent")
+            preview_text.insert(tk.END, f"  {recipient_name}\n", "indent")
         if recipient_org:
-            self.preview_text.insert(tk.END, f"  {recipient_org}\n", "indent")
+            preview_text.insert(tk.END, f"  {recipient_org}\n", "indent")
         
-        self.preview_text.insert(tk.END, "\n")
+        preview_text.insert(tk.END, "\n")
         
         # Тема
         if subject:
-            self.preview_text.insert(tk.END, "Тема: ", "section")
-            self.preview_text.insert(tk.END, f"{subject}\n", "content")
-            self.preview_text.insert(tk.END, "\n")
+            preview_text.insert(tk.END, "Тема: ", "section")
+            preview_text.insert(tk.END, f"{subject}\n", "content")
+            preview_text.insert(tk.END, "\n")
         
         # Текст письма
         if body:
-            self.preview_text.insert(tk.END, body + "\n", "content")
+            preview_text.insert(tk.END, body + "\n", "content")
         
-        # Приложения
+        # Информация о приложениях
         if attachments:
-            self.preview_text.insert(tk.END, "\nПриложение:\n", "section")
+            preview_text.insert(tk.END, "\nПриложение:", "section")
             for i, att in enumerate(attachments, 1):
-                self.preview_text.insert(tk.END, f"{i}. {att.title} на {att.page_count} л.\n", "content")
+                preview_text.insert(tk.END, f"\n{i}. {att.title} на {att.page_count} л.", "content")
         
-        self.preview_text.config(state=tk.DISABLED)
+        preview_text.config(state=tk.DISABLED)
+        
+        # Если есть приложения, добавляем их в отдельных секциях (как на новых листах)
+        if attachments:
+            separator = ttk.Separator(self.scrollable_frame, orient="horizontal")
+            separator.pack(fill=tk.X, padx=5, pady=10)
+            
+            for i, attachment in enumerate(attachments, 1):
+                # Заголовок приложения как новая "страница"
+                attachment_frame = ttk.LabelFrame(self.scrollable_frame, 
+                                                 text=f"📎 Приложение {i} - {attachment.title}", 
+                                                 padding="10")
+                attachment_frame.pack(fill=tk.BOTH, expand=False, padx=5, pady=5)
+                
+                # Заголовок
+                header_label = ttk.Label(attachment_frame, text=attachment.title, 
+                                        font=("Arial", 11, "bold"))
+                header_label.pack(pady=5)
+                
+                # Количество листов
+                pages_label = ttk.Label(attachment_frame, 
+                                       text=f"Листов: {attachment.page_count}", 
+                                       font=("Arial", 9), foreground="#666")
+                pages_label.pack(pady=2)
+                
+                # Содержимое приложения
+                content_text = tk.Text(attachment_frame, wrap=tk.WORD, height=8, width=60, bg="#f0f0f0")
+                content_text.pack(fill=tk.BOTH, expand=True, pady=5)
+                content_text.insert("1.0", attachment.content)
+                content_text.config(state=tk.DISABLED)
+                
+                # Разделитель между приложениями
+                if i < len(attachments):
+                    sep = ttk.Separator(self.scrollable_frame, orient="horizontal")
+                    sep.pack(fill=tk.X, padx=5, pady=10)
 
 
 class LetterGeneratorApp:
